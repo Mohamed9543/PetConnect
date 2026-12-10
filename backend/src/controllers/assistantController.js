@@ -40,7 +40,7 @@ async function searchLostOrFound({ type, species, city, req }) {
   if (city) {
     reports = reports.filter((r) => (r.location.address || "").toLowerCase().includes(city));
   }
-  return reports.slice(0, 5).map((r) => toPublicReport(r, req.user?._id));
+  return reports.slice(0, 5).map((r) => toPublicReport(r, req.user));
 }
 
 async function searchAdoption({ species, city }) {
