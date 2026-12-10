@@ -43,6 +43,8 @@ export default function Login() {
     webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "unconfigured",
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || "unconfigured",
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || "unconfigured",
+    // Always show Google's account chooser instead of reusing the last session.
+    selectAccount: true,
   });
 
   useEffect(() => {

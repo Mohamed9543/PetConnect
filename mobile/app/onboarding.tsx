@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FlatList, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "../src/components/ui";
@@ -40,7 +40,12 @@ export default function Onboarding() {
 
   const next = () => {
     if (!isLast) {
-      listRef.current?.scrollToIndex({ index: index + 1 });
+      // On web, an animated scroll can be cancelled by the paging scroll-snap
+      // when the dots re-render, leaving the first slide on screen.
+      listRef.current?.scrollToOffset({
+        offset: (index + 1) * width,
+        animated: Platform.OS !== "web",
+      });
       setIndex(index + 1);
     } else {
       goToLogin();
