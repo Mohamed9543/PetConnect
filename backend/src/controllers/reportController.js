@@ -30,29 +30,29 @@ const getReports = asyncHandler(async (req, res) => {
   filter.status = whitelist(status, Report.STATUSES) || { $in: ["active", "in_progress"] };
 
   const reports = await Report.find(filter)
-    .populate("user", "firstName lastName avatar phone")
+    .populate("user", "firstName lastName avatar")
     .sort({ createdAt: -1 })
     .limit(MAX_RESULTS);
   const filtered = applyDistanceFilter(reports, req.query);
-  res.json(filtered.map((report) => toPublicReport(report, req.user?._id)));
+  res.json(filtered.map((report) => toPublicReport(report, req.user)));
 });
 
 const getLostReports = asyncHandler(async (req, res) => {
   const reports = await Report.find({ type: "lost", status: { $in: ["active", "in_progress"] } })
-    .populate("user", "firstName lastName avatar phone")
+    .populate("user", "firstName lastName avatar")
     .sort({ createdAt: -1 })
     .limit(MAX_RESULTS);
   const filtered = applyDistanceFilter(reports, req.query);
-  res.json(filtered.map((report) => toPublicReport(report, req.user?._id)));
+  res.json(filtered.map((report) => toPublicReport(report, req.user)));
 });
 
 const getFoundReports = asyncHandler(async (req, res) => {
   const reports = await Report.find({ type: "found", status: { $in: ["active", "in_progress"] } })
-    .populate("user", "firstName lastName avatar phone")
+    .populate("user", "firstName lastName avatar")
     .sort({ createdAt: -1 })
     .limit(MAX_RESULTS);
   const filtered = applyDistanceFilter(reports, req.query);
-  res.json(filtered.map((report) => toPublicReport(report, req.user?._id)));
+  res.json(filtered.map((report) => toPublicReport(report, req.user)));
 });
 
 const getMyReports = asyncHandler(async (req, res) => {
@@ -61,12 +61,12 @@ const getMyReports = asyncHandler(async (req, res) => {
 });
 
 const getReportById = asyncHandler(async (req, res) => {
-  const report = await Report.findById(req.params.id).populate("user", "firstName lastName avatar phone");
+  const report = await Report.findById(req.params.id).populate("user", "firstName lastName avatar");
   if (!report) {
     res.status(404);
     throw new Error("Signalement introuvable");
   }
-  res.json(toPublicReport(report, req.user?._id));
+  res.json(toPublicReport(report, req.user));
 });
 
 const getReportMatches = asyncHandler(async (req, res) => {
@@ -79,7 +79,7 @@ const getReportMatches = asyncHandler(async (req, res) => {
   res.json(
     matches.map(({ report: candidate, score }) => ({
       score,
-      report: toPublicReport(candidate, req.user?._id),
+      report: toPublicReport(candidate, req.user),
     }))
   );
 });

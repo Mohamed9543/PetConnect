@@ -23,14 +23,24 @@ function fuzzCoordinates(latitude, longitude) {
   };
 }
 
-function toPublicReport(reportDoc, viewerId) {
+// Shapes a report for the person asking. Contact details and the exact position
+// are only for the report's author; admins also get the contact details.
+// `viewer` is req.user, or undefined for an anonymous request.
+function toPublicReport(reportDoc, viewer) {
   const report = reportDoc.toObject ? reportDoc.toObject() : { ...reportDoc };
-  const isOwner = viewerId && report.user && report.user._id
-    ? String(report.user._id) === String(viewerId)
-    : viewerId && String(report.user) === String(viewerId);
+  const authorId = report.user?._id ?? report.user;
+  const isOwner = Boolean(viewer && authorId && String(authorId) === String(viewer._id));
 
   if (!isOwner) {
     report.location = { ...report.location, ...fuzzCoordinates(report.location.latitude, report.location.longitude) };
+  }
+  if (!isOwner && viewer?.role !== "admin") {
+    delete report.contact;
+  }
+  // Account phone numbers never go out with a report, whoever asks.
+  if (report.user?.phone !== undefined) {
+    const { phone, ...author } = report.user;
+    report.user = author;
   }
   return report;
 }

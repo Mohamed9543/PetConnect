@@ -30,10 +30,26 @@ const protect = asyncHandler(async (req, res, next) => {
   next();
 });
 
+// For public routes that show more to some signed-in users: identifies the
+// caller when a valid token is sent, and otherwise carries on anonymously.
+const optionalAuth = asyncHandler(async (req, res, next) => {
+  const header = req.headers.authorization;
+  if (header?.startsWith("Bearer ")) {
+    try {
+      const { id } = jwt.verify(header.split(" ")[1], process.env.JWT_SECRET, { algorithms: ["HS256"] });
+      const user = await User.findById(id);
+      if (user && !user.isBlocked) req.user = user;
+    } catch {
+      // Invalid or expired token: treated like no token.
+    }
+  }
+  next();
+});
+
 const admin = (req, res, next) => {
   if (req.user && req.user.role === "admin") return next();
   res.status(403);
   throw new Error("Accès réservé aux administrateurs");
 };
 
-module.exports = { protect, admin };
+module.exports = { protect, optionalAuth, admin };

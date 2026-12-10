@@ -67,7 +67,7 @@ const getMyAnimals = asyncHandler(async (req, res) => {
 const getAnimalById = asyncHandler(async (req, res) => {
   const animal = await Animal.findById(req.params.id).populate(
     "owner",
-    "firstName lastName avatar rating phone role verified organizationName"
+    "firstName lastName avatar rating role verified organizationName"
   );
   if (!animal) {
     res.status(404);
