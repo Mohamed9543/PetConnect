@@ -1,205 +1,289 @@
 import { useCallback, useEffect, useState } from "react";
-import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
-import { router } from "expo-router";
+import { FlatList, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
-import { AnimalCard } from "../../src/components/AnimalCard";
-import { Badge, EmptyState, Skeleton, SkeletonAnimalGrid } from "../../src/components/ui";
-import { useThemeColors } from "../../src/store/themeStore";
+import { AnimalPortrait } from "../../src/components/home/AnimalPortrait";
+import { HomeHero, QuickActions } from "../../src/components/home/HomeHero";
+import { Panel } from "../../src/components/home/Panel";
+import { PressableScale } from "../../src/components/home/PressableScale";
+import { ReportCard } from "../../src/components/home/ReportCard";
+import { SectionHeader } from "../../src/components/home/SectionHeader";
+import { filterByType, gridColumns, inCity, type TypeFilter } from "../../src/components/home/homeData";
+import { Avatar, Skeleton } from "../../src/components/ui";
 import { useAuthStore } from "../../src/store/authStore";
 import { useToastStore } from "../../src/store/toastStore";
-import type { Animal, Report } from "../../src/types";
 import { useTranslation } from "../../src/i18n";
+import { maxContentWidth, radius, space, useMidnight } from "../../src/theme/midnight";
+import { useType } from "../../src/theme/fonts";
+import type { Animal, Report } from "../../src/types";
 
-function useQuickActions() {
-  const { t } = useTranslation();
-  return [
-    { icon: "home-outline" as const, label: t("home.adoption"), route: "/(tabs)/animals" },
-    { icon: "alert-circle-outline" as const, label: t("home.reportLost"), route: "/report/lost" },
-    { icon: "paw-outline" as const, label: t("home.reportFound"), route: "/report/found" },
-    { icon: "map-outline" as const, label: t("home.map"), route: "/map" },
-  ];
-}
-
-function ReportMiniCard({ report }: { report: Report }) {
-  const colors = useThemeColors();
-  const { t } = useTranslation();
-  return (
-    <Pressable
-      onPress={() => router.push(`/report/${report._id}`)}
-      className="w-[150px] bg-surface rounded-lg border border-border overflow-hidden mr-3"
-      accessibilityLabel={t("home.viewReport", { reference: report.reference })}
-    >
-      <Image
-        source={report.images?.[0]}
-        style={{ width: "100%", height: 90, backgroundColor: colors.background }}
-        contentFit="cover"
-      />
-      <View className="p-2.5">
-        <Badge label={report.type === "lost" ? t("common.lostBadge") : t("common.foundBadge")} variant={report.type === "lost" ? "warning" : "info"} />
-        <Text className="text-ink text-[12px] font-medium mt-1.5" numberOfLines={1}>
-          {report.animalName || (report.animalType === "dog" ? t("common.dogName") : report.animalType === "cat" ? t("common.catName") : t("common.animalName"))}
-        </Text>
-        <Text className="text-ink-muted text-[11px] mt-0.5" numberOfLines={1}>
-          {report.location?.address || new Date(report.date).toLocaleDateString("fr-FR")}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
+const FILTERS: { value: TypeFilter; labelKey: string }[] = [
+  { value: "all", labelKey: "common.all" },
+  { value: "dog", labelKey: "common.dogName" },
+  { value: "cat", labelKey: "common.catName" },
+  { value: "other", labelKey: "home.otherAnimals" },
+];
 
 export default function Home() {
-  const colors = useThemeColors();
-  const { t } = useTranslation();
-  const quickActions = useQuickActions();
+  const c = useMidnight();
+  const type = useType();
+  const { t, isRTL } = useTranslation();
+  const { width } = useWindowDimensions();
   const user = useAuthStore((state) => state.user);
   const showToast = useToastStore((state) => state.show);
+
   const [animals, setAnimals] = useState<Animal[] | null>(null);
   const [reports, setReports] = useState<Report[] | null>(null);
+  const [animalsFailed, setAnimalsFailed] = useState(false);
+  const [reportsFailed, setReportsFailed] = useState(false);
+  const [unread, setUnread] = useState(false);
+  const [filter, setFilter] = useState<TypeFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
+  const [listWidth, setListWidth] = useState(0);
 
+  // Each request fails on its own, so one outage does not blank the screen.
   const load = useCallback(async () => {
-    try {
-      const [animalsRes, reportsRes] = await Promise.all([
-        api.get("/animals"),
-        api.get("/reports").catch(() => ({ data: [] })),
-      ]);
-      setAnimals(animalsRes.data);
-      setReports(reportsRes.data.slice(0, 10));
-    } catch {
-      setAnimals((prev) => prev ?? []);
-      setReports((prev) => prev ?? []);
-      showToast(t("home.loadError"), "error");
-    }
-  }, [showToast]);
+    const [animalsRes, reportsRes] = await Promise.allSettled([api.get("/animals"), api.get("/reports")]);
+    setAnimalsFailed(animalsRes.status === "rejected");
+    setReportsFailed(reportsRes.status === "rejected");
+    setAnimals((prev) => (animalsRes.status === "fulfilled" ? animalsRes.value.data : prev ?? []));
+    setReports((prev) => (reportsRes.status === "fulfilled" ? reportsRes.value.data.slice(0, 10) : prev ?? []));
+    if (animalsRes.status === "rejected") showToast(t("home.loadError"), "error");
+  }, [showToast, t]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const isLoading = animals === null;
-  const isLoadingReports = reports === null;
+  useFocusEffect(
+    useCallback(() => {
+      api
+        .get("/notifications")
+        .then(({ data }) => setUnread(data.some((n: { read: boolean }) => !n.read)))
+        .catch(() => setUnread(false));
+    }, [])
+  );
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
+
+  const columns = gridColumns(width);
+  const gap = space.md;
+  // Measured, so the sidebar on wide screens is taken into account.
+  const contentWidth = Math.min(listWidth || width, maxContentWidth) - space.lg * 2;
+  const cardWidth = Math.floor((contentWidth - gap * (columns - 1)) / columns);
+  const wide = contentWidth >= 720;
+
+  const loading = animals === null;
+  const visible = filterByType(animals ?? [], filter);
+  const nearby = inCity(animals ?? [], user?.city);
+
+  const header = (
+    <View>
+      <View style={styles.topBar}>
+        <PressableScale
+          accessibilityLabel={t("tabs.profile")}
+          onPress={() => router.push("/(tabs)/profile")}
+          style={styles.identity}
+        >
+          {user?.avatar ? (
+            <Avatar uri={user.avatar} name={`${user.firstName} ${user.lastName}`} size={48} />
+          ) : (
+            <View style={[styles.initials, { backgroundColor: c.forest }]}>
+              <Text style={[type("heading", 17), { color: c.lime }]}>
+                {`${user?.firstName?.[0] ?? ""}${user?.lastName?.[0] ?? ""}`.toUpperCase()}
+              </Text>
+            </View>
+          )}
+          <View style={styles.shrink}>
+            <Text numberOfLines={1} style={[type("heading", 17), { color: c.text }]}>
+              {t("home.hello", { name: user?.firstName ?? "" })}
+            </Text>
+            <Text numberOfLines={1} style={[type("body", 13), { color: c.textSecondary }]}>
+              {user?.city || t("home.yourCity")}
+            </Text>
+          </View>
+        </PressableScale>
+        <PressableScale
+          accessibilityLabel={t("notifications.title")}
+          onPress={() => router.push("/notifications")}
+          style={[styles.iconButton, { backgroundColor: c.surface, borderColor: c.border }]}
+        >
+          <Ionicons name="notifications-outline" size={22} color={c.text} />
+          {unread && <View style={[styles.dot, { backgroundColor: c.coral, borderColor: c.surface }]} />}
+        </PressableScale>
+      </View>
+
+      <PressableScale
+        accessibilityRole="search"
+        accessibilityLabel={t("home.searchPlaceholder")}
+        onPress={() => router.push("/(tabs)/animals")}
+        style={[styles.search, { backgroundColor: c.surface, borderColor: c.border }]}
+      >
+        <Ionicons name="search" size={20} color={c.textSecondary} />
+        <Text style={[type("body", 15), { color: c.textSecondary }]}>{t("home.searchPlaceholder")}</Text>
+      </PressableScale>
+
+      <HomeHero wide={wide} />
+      <QuickActions />
+
+      <SectionHeader title={t("home.recentReports")} action={t("home.viewMap")} onAction={() => router.push("/map")} />
+      {reports === null ? (
+        <Skeleton height={114} width={260} radius={radius.card} />
+      ) : reports.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap }}>
+          {reports.map((report) => (
+            <ReportCard key={report._id} report={report} />
+          ))}
+        </ScrollView>
+      ) : reportsFailed ? (
+        <Panel icon="cloud-offline-outline" title={t("home.reportsError")} action={t("common.retry")} onAction={load} />
+      ) : (
+        <Panel
+          icon="search-outline"
+          title={t("home.noReports")}
+          text={t("home.noReportsText")}
+          action={t("home.reportLost")}
+          onAction={() => router.push("/report/lost")}
+        />
+      )}
+
+      {nearby.length > 0 && (
+        <>
+          <SectionHeader title={t("home.nearYou", { city: user?.city?.trim() ?? "" })} />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap }}>
+            {nearby.map((animal) => (
+              <AnimalPortrait key={animal._id} animal={animal} width={160} />
+            ))}
+          </ScrollView>
+        </>
+      )}
+
+      <SectionHeader
+        title={t("home.lookingForHome")}
+        action={t("common.seeAll")}
+        onAction={() => router.push("/(tabs)/animals")}
+      />
+      {(animals?.length ?? 0) > 0 && (
+        <View style={styles.chips}>
+          {FILTERS.map(({ value, labelKey }) => {
+            const active = filter === value;
+            return (
+              <PressableScale
+                key={value}
+                accessibilityState={{ selected: active }}
+                onPress={() => setFilter(value)}
+                style={[
+                  styles.chip,
+                  { backgroundColor: active ? c.forest : c.surface, borderColor: active ? c.forest : c.border },
+                ]}
+              >
+                <Text style={[type("strong", 13), { color: active ? c.white : c.text }]}>{t(labelKey)}</Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+      )}
+      {loading && (
+        <View style={[styles.chips, { gap }]}>
+          {Array.from({ length: columns }, (_, i) => (
+            <Skeleton key={i} width={cardWidth} height={cardWidth * 1.25} radius={radius.card} />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+
+  const empty = loading ? null : animalsFailed && animals.length === 0 ? (
+    <Panel icon="cloud-offline-outline" title={t("home.loadError")} action={t("common.retry")} onAction={load} />
+  ) : animals.length > 0 ? (
+    <Panel icon="paw-outline" title={t("home.noneOfType")} action={t("common.all")} onAction={() => setFilter("all")} />
+  ) : (
+    <Panel
+      icon="paw-outline"
+      title={t("home.emptyTitle")}
+      text={t("home.emptyDescription")}
+      action={t("home.publishListing")}
+      onAction={() => router.push("/report/adopt")}
+    />
+  );
+
+  const footer = (
+    <PressableScale
+      accessibilityLabel={t("assistant.title")}
+      onPress={() => router.push("/assistant")}
+      style={[styles.assistant, { backgroundColor: c.surfaceAlt }]}
+    >
+      <View style={[styles.assistantIcon, { backgroundColor: c.lime }]}>
+        <Ionicons name="chatbubble-ellipses-outline" size={22} color={c.ink} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[type("heading", 17), { color: c.text }]}>{t("assistant.title")}</Text>
+        <Text style={[type("body", 13), { color: c.textSecondary }]}>{t("home.assistantText")}</Text>
+      </View>
+      <Ionicons name={isRTL ? "chevron-back" : "chevron-forward"} size={20} color={c.textSecondary} />
+    </PressableScale>
+  );
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: c.background }]}
+      edges={["top"]}
+      // The browser needs the direction set explicitly; native flips by itself.
+      {...(Platform.OS === "web" ? ({ dir: isRTL ? "rtl" : "ltr" } as object) : null)}
+    >
       <FlatList
-        data={isLoading ? [] : animals}
-        numColumns={2}
+        // numColumns cannot change on a mounted list.
+        key={columns}
+        onLayout={(e) => setListWidth(e.nativeEvent.layout.width)}
+        data={visible}
+        numColumns={columns}
         keyExtractor={(item) => item._id}
-        columnWrapperStyle={{ justifyContent: "space-between" }}
-        contentContainerStyle={{ padding: 16, paddingBottom: 32, flexGrow: 1 }}
-        removeClippedSubviews
-        maxToRenderPerBatch={8}
-        windowSize={7}
-        initialNumToRender={6}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            tintColor={colors.primary}
-            onRefresh={async () => {
-              setRefreshing(true);
-              await load();
-              setRefreshing(false);
-            }}
-          />
-        }
-        renderItem={({ item }) => <AnimalCard animal={item} />}
-        ListHeaderComponent={
-          <View>
-            <View className="flex-row items-center justify-between mb-5">
-              <View>
-                <Text className="text-[22px] font-bold text-ink">
-                  {t("home.greeting", { name: user?.firstName ?? "" })}
-                </Text>
-                <View className="flex-row items-center mt-1">
-                  <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
-                  <Text className="text-ink-secondary text-[13px] ml-1">
-                    {user?.city || t("home.yourCity")}
-                  </Text>
-                </View>
-              </View>
-              <Pressable
-                onPress={() => router.push("/notifications")}
-                hitSlop={10}
-                className="w-11 h-11 rounded-full bg-surface items-center justify-center"
-                accessibilityRole="button"
-                accessibilityLabel={t("notifications.title")}
-              >
-                <Ionicons name="notifications-outline" size={22} color={colors.text} />
-              </Pressable>
-            </View>
-
-            <Pressable
-              onPress={() => router.push("/(tabs)/animals")}
-              className="flex-row items-center bg-surface rounded-md px-4 h-12 mb-6 border border-border"
-              accessibilityRole="search"
-            >
-              <Ionicons name="search" size={18} color={colors.textMuted} />
-              <Text className="text-ink-muted text-[14px] ml-2">{t("home.searchPlaceholder")}</Text>
-            </Pressable>
-
-            <View className="flex-row flex-wrap justify-between mb-7">
-              {quickActions.map((action) => (
-                <Pressable
-                  key={action.label}
-                  onPress={() => router.push(action.route as any)}
-                  className="w-[48%] bg-surface rounded-lg py-4 items-center mb-3 border border-border"
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                >
-                  <Ionicons name={action.icon} size={22} color={colors.primary} />
-                  <Text className="text-ink text-[13px] font-medium mt-2">{action.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {(isLoadingReports || (reports && reports.length > 0)) && (
-              <View className="mb-7">
-                <View className="flex-row items-center justify-between mb-3">
-                  <Text className="text-[17px] font-bold text-ink">{t("home.recentReports")}</Text>
-                  <Pressable onPress={() => router.push("/map")} hitSlop={8}>
-                    <Text className="text-primary text-[13px] font-semibold">{t("home.viewMap")}</Text>
-                  </Pressable>
-                </View>
-                {isLoadingReports ? (
-                  <View className="flex-row" style={{ gap: 12 }}>
-                    <Skeleton height={140} width={150} radius={12} />
-                    <Skeleton height={140} width={150} radius={12} />
-                  </View>
-                ) : (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    {reports!.map((report) => (
-                      <ReportMiniCard key={report._id} report={report} />
-                    ))}
-                  </ScrollView>
-                )}
-              </View>
-            )}
-
-            <View className="flex-row items-center justify-between mb-3">
-              <Text className="text-[17px] font-bold text-ink">{t("home.animalsToAdopt")}</Text>
-              <Pressable onPress={() => router.push("/(tabs)/animals")} hitSlop={8}>
-                <Text className="text-primary text-[13px] font-semibold">{t("common.seeAll")}</Text>
-              </Pressable>
-            </View>
-
-            {isLoading && <SkeletonAnimalGrid />}
-          </View>
-        }
-        ListEmptyComponent={
-          isLoading ? null : (
-            <EmptyState
-              emoji="🐾"
-              title={t("home.emptyTitle")}
-              description={t("home.emptyDescription")}
-              actionLabel={t("home.publishListing")}
-              onAction={() => router.push("/report/adopt")}
-            />
-          )
-        }
+        renderItem={({ item }) => <AnimalPortrait animal={item} width={cardWidth} />}
+        columnWrapperStyle={{ gap, marginBottom: space.lg }}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={footer}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} />}
       />
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  initials: { width: 48, height: 48, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
+  content: { padding: space.lg, paddingBottom: space.xxl, width: "100%", maxWidth: maxContentWidth, alignSelf: "center" },
+  topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginBottom: space.lg },
+  identity: { flexDirection: "row", alignItems: "center", gap: space.md, flexShrink: 1, minHeight: 48 },
+  iconButton: { width: 48, height: 48, borderRadius: radius.pill, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  dot: { position: "absolute", top: 10, end: 11, width: 11, height: 11, borderRadius: radius.pill, borderWidth: 2 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    minHeight: 52,
+    borderWidth: 1,
+    borderRadius: radius.button,
+    paddingHorizontal: space.lg,
+    marginBottom: space.lg,
+  },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginBottom: space.lg },
+  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: space.lg, borderRadius: radius.button, borderWidth: 1 },
+  assistant: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.card,
+    marginTop: space.xxl,
+  },
+  assistantIcon: { width: 48, height: 48, borderRadius: radius.button, alignItems: "center", justifyContent: "center" },
+});

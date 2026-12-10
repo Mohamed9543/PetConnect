@@ -82,7 +82,8 @@ export interface Report {
   images: string[];
   location: { latitude: number; longitude: number; address?: string };
   date: string;
-  contact: string;
+  // Only sent to the report's author and admins.
+  contact?: string;
   status: ReportStatus;
   statusHistory?: { status: ReportStatus; changedAt: string }[];
   user: User;

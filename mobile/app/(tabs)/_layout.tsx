@@ -1,45 +1,47 @@
 import { Tabs, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { shadow } from "../../src/constants/theme";
-import { useThemeColors } from "../../src/store/themeStore";
 import { useTranslation } from "../../src/i18n";
+import { radius, useMidnight } from "../../src/theme/midnight";
+import { useType } from "../../src/theme/fonts";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
 function TabIcon({ focused, active, inactive }: { focused: boolean; active: IconName; inactive: IconName }) {
-  const colors = useThemeColors();
-  return (
-    <Ionicons
-      name={focused ? active : inactive}
-      color={focused ? colors.primary : colors.textMuted}
-      size={24}
-    />
-  );
+  const c = useMidnight();
+  return <Ionicons name={focused ? active : inactive} color={focused ? c.primary : c.textSecondary} size={24} />;
 }
 
 export default function TabsLayout() {
-  const colors = useThemeColors();
+  const c = useMidnight();
+  const type = useType();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const sidebar = width >= 1024;
+  const { fontFamily, fontWeight } = type("strong", 11);
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
+        tabBarPosition: sidebar ? "left" : "bottom",
+        tabBarActiveTintColor: c.primary,
+        tabBarInactiveTintColor: c.textSecondary,
         tabBarShowLabel: true,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600", marginTop: -2 },
-        tabBarStyle: {
-          height: 60 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: 8 + insets.bottom,
-          borderTopColor: colors.border,
-          borderTopWidth: 1,
-          backgroundColor: colors.surface,
-        },
+        tabBarLabelStyle: { fontSize: 11, lineHeight: 18, fontFamily, fontWeight },
+        tabBarActiveBackgroundColor: sidebar ? c.surfaceAlt : "transparent",
+        tabBarStyle: sidebar
+          ? { backgroundColor: c.surface, borderColor: c.border, paddingTop: 16 }
+          : {
+              height: 72 + insets.bottom,
+              paddingTop: 6,
+              paddingBottom: 8 + insets.bottom,
+              borderTopColor: c.border,
+              borderTopWidth: 1,
+              backgroundColor: c.surface,
+            },
       }}
     >
       <Tabs.Screen
@@ -59,23 +61,24 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="publish"
+        name="post"
         options={{
-          // Not a real navigable route — this tab exists only to render a
-          // center action button. Without `href: null`, tapping it (or the
-          // navigator re-focusing it) mounts app/(tabs)/publish.tsx, which
-          // previously used <Redirect> to jump to the "/publish" modal;
-          // that redirect-on-focus round-tripped back to this tab and
-          // caused an infinite "Maximum update depth exceeded" loop.
-          href: null,
-          title: "",
+          // This tab is only a button: the press is cancelled below and opens
+          // the "/publish" modal. (`href: null` would remove it from the bar.)
+          title: t("tabs.publish"),
           tabBarAccessibilityLabel: t("tabs.publish"),
           tabBarIcon: () => (
             <View
-              className="w-12 h-12 rounded-full items-center justify-center -mt-6"
-              style={{ backgroundColor: colors.secondary, ...shadow.md }}
+              style={{
+                width: 44,
+                height: sidebar ? 44 : 32,
+                borderRadius: radius.button,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.lime,
+              }}
             >
-              <Ionicons name="add" color={colors.white} size={26} />
+              <Ionicons name="add" color={c.ink} size={24} />
             </View>
           ),
         }}
@@ -91,9 +94,7 @@ export default function TabsLayout() {
         options={{
           title: t("tabs.messages"),
           tabBarAccessibilityLabel: t("tabs.messages"),
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} active="chatbubble" inactive="chatbubble-outline" />
-          ),
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} active="chatbubble" inactive="chatbubble-outline" />,
         }}
       />
       <Tabs.Screen

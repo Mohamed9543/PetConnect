@@ -31,3 +31,9 @@ Expo SDK 52 documentation must be read before writing code (`mobile/AGENTS.md`).
 1. Palette: Midnight Forest as written (recommended), or the cream and orange look of the images?
 2. Features with no backend: leave them out (recommended), or add backend work as a separate project?
 3. Photography: your own photos, or free-licence stock for onboarding and splash?
+
+## Status
+- Phase 0: done (`redesign` branch).
+- Security: public phone numbers fixed, see `SECURITY_CHANGES.md`.
+- Phase 2 (Home sample): built, awaiting approval. Verified on web only.
+- Publish tab was hidden and its address clashed with the chooser screen: fixed.
