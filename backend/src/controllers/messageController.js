@@ -111,6 +111,13 @@ const sendMessage = asyncHandler(async (req, res) => {
   }
 
   let conversation = conversationId ? await Conversation.findById(conversationId) : null;
+  if (conversation) {
+    const participants = conversation.participants.map((id) => id.toString());
+    if (!participants.includes(req.user._id.toString()) || !participants.includes(receiverId)) {
+      res.status(403);
+      throw new Error("Accès non autorisé à cette conversation");
+    }
+  }
 
   if (!conversation) {
     conversation = await Conversation.findOne({

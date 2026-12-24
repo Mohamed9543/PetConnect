@@ -3,7 +3,7 @@ import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, V
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
-import { getSocket } from "../../src/api/socket";
+import { openSocket } from "../../src/api/socket";
 import { confirmAsync, showActionSheet } from "../../src/store/actionSheetStore";
 import { useThemeColors } from "../../src/store/themeStore";
 import { useAuthStore } from "../../src/store/authStore";
@@ -45,13 +45,13 @@ export default function Conversation() {
     api.get(`/messages/${id}`).then(({ data }) => setMessages(data)).catch(() => setMessages([]));
     api.get(`/messages/${id}/info`).then(({ data }) => setConversation(data)).catch(() => {});
 
-    const socket = getSocket();
-    if (user) socket.emit("join", user._id);
+    if (!user) return;
+    const socket = openSocket();
     socket.on("newMessage", (message: MessageItem) => {
       setMessages((prev) => [...prev, message]);
     });
     return () => {
-      socket.off("newMessage");
+      socket.disconnect();
     };
   }, [id, user]);
 

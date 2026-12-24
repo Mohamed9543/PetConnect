@@ -30,15 +30,21 @@ const protect = asyncHandler(async (req, res, next) => {
   next();
 });
 
+// The active user a token belongs to, or null. Throws if the token is invalid.
+async function userFromToken(token) {
+  const { id } = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  const user = await User.findById(id);
+  return user && !user.isBlocked ? user : null;
+}
+
 // For public routes that show more to some signed-in users: identifies the
 // caller when a valid token is sent, and otherwise carries on anonymously.
 const optionalAuth = asyncHandler(async (req, res, next) => {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) {
     try {
-      const { id } = jwt.verify(header.split(" ")[1], process.env.JWT_SECRET, { algorithms: ["HS256"] });
-      const user = await User.findById(id);
-      if (user && !user.isBlocked) req.user = user;
+      const user = await userFromToken(header.split(" ")[1]);
+      if (user) req.user = user;
     } catch {
       // Invalid or expired token: treated like no token.
     }
@@ -52,4 +58,4 @@ const admin = (req, res, next) => {
   throw new Error("Accès réservé aux administrateurs");
 };
 
-module.exports = { protect, optionalAuth, admin };
+module.exports = { protect, optionalAuth, admin, userFromToken };
